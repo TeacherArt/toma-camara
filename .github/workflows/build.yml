@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -52,6 +55,16 @@ jobs:
           name: Toma-ipa
           path: Toma.ipa
           retention-days: 14
+
+      - name: Publicar descarga fija (sin iniciar sesión y sin caducar)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete toma --yes --cleanup-tag || true
+          gh release create toma Toma.ipa \
+            --title "Toma — última versión" \
+            --notes "Descarga Toma.ipa y arrástrala a Sideloadly." \
+            --latest
 
       - name: Subir registro de compilación
         if: always()
