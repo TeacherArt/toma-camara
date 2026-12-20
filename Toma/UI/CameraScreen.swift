@@ -16,6 +16,9 @@ struct CameraScreen: View {
     @State private var showCollagePicker = false
     @State private var collageItems: [PhotosPickerItem] = []
     @State private var collageModel: CollageModel?
+    @State private var showAutoEditPicker = false
+    @State private var autoEditItems: [PhotosPickerItem] = []
+    @State private var autoEditSession: AutoEditSession?
 
     var body: some View {
         ZStack {
@@ -68,6 +71,9 @@ struct CameraScreen: View {
         }
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .any(of: [.images, .videos]))
         .onChange(of: collageModel?.id) { _, id in
+            cam.setEditorOpen(id != nil || editorSession != nil)
+        }
+        .onChange(of: autoEditSession?.id) { _, id in
             cam.setEditorOpen(id != nil || editorSession != nil)
         }
         .onChange(of: pickerItem) { _, item in
@@ -137,6 +143,20 @@ struct CameraScreen: View {
     // MARK: Partes
 
     private var topBar: some View {
+        topBarContent
+            .photosPicker(isPresented: $showAutoEditPicker, selection: $autoEditItems, maxSelectionCount: 30,
+                          selectionBehavior: .ordered, matching: .any(of: [.images, .videos]))
+            .onChange(of: autoEditItems) { _, items in
+                guard !items.isEmpty else { return }
+                autoEditSession = AutoEditSession(items: items)
+                autoEditItems = []
+            }
+            .fullScreenCover(item: $autoEditSession) { session in
+                AutoEditView(session: session) { cam.toast("Video guardado en Fotos") }
+            }
+    }
+
+    private var topBarContent: some View {
         HStack(spacing: 8) {
             if cam.mode.isPhoto {
                 RoundIcon(system: cam.flash.icon, active: cam.flash != .off) { cam.cycleFlash() }
@@ -284,6 +304,9 @@ struct CameraScreen: View {
                 }
                 Button { showCollagePicker = true } label: {
                     Label("Collage con varias fotos", systemImage: "square.grid.2x2")
+                }
+                Button { showAutoEditPicker = true } label: {
+                    Label("Video automático con música", systemImage: "wand.and.stars")
                 }
             } label: {
                 Group {
