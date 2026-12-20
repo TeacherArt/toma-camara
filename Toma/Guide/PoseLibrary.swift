@@ -26,13 +26,14 @@ enum PeopleGroup: String, CaseIterable, Identifiable {
 
 /// Categorías como en las apps de poses: tendencia, de pie, 3/4, sentado, espejo y close-up.
 enum PoseCategory: String, CaseIterable, Identifiable {
-    case tendencia, dePie, tresCuartos, sentado, espejo, closeUp
+    case tendencia, detalles, dePie, tresCuartos, sentado, espejo, closeUp
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .tendencia: return "Tendencia"
+        case .detalles: return "Detalles"
         case .dePie: return "De pie"
         case .tresCuartos: return "3/4"
         case .sentado: return "Sentado"
@@ -59,7 +60,7 @@ struct PoseIdea: Identifiable, Equatable {
 }
 
 enum PoseLibrary {
-    static let all: [PoseIdea] = solo + parejas + grupos
+    static let all: [PoseIdea] = solo + detalles + parejas + grupos
 
     // MARK: Una persona
 
@@ -173,6 +174,49 @@ enum PoseLibrary {
                  symbol: "circle.lefthalf.filled", group: .solo, categories: [.closeUp])
     ]
 
+    // MARK: Detalles y momentos
+
+    /// Tomas que cuentan lo que vives sin que salga tu cara: objetos, manos, lugares, luz y gente.
+    /// Nada actuado ni rutinas repetidas: el momento real.
+    static let detalles: [PoseIdea] = [
+        PoseIdea(id: "d_manos", title: "Manos en acción",
+                 detail: "Tus manos haciendo algo real: amarrar los tenis, ajustar el reloj, servir el café. Cámara cerca y luz de lado.",
+                 inspiration: "Cuenta el momento sin mostrar la cara", symbol: "hand.raised.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_flatlay", title: "Lo que traes hoy",
+                 detail: "Tus cosas del día desde arriba: reloj, llaves, libreta, audífonos, cartera. Teléfono paralelo al piso (usa el nivel).",
+                 inspiration: "Flat lay", symbol: "square.grid.3x3.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_tenis", title: "Tenis y piso",
+                 detail: "Tus pies en el piso del gym, la pista o la banqueta. Cámara a ras del suelo y 0.5×.",
+                 inspiration: nil, symbol: "shoeprints.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_prenda", title: "Prenda colgada",
+                 detail: "Tu chamarra o playera en un gancho o en la silla, con luz de ventana. Se nota la textura.",
+                 inspiration: nil, symbol: "tshirt.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_equipo", title: "Tu equipo",
+                 detail: "Goggles, gorra de natación, pesas, bici o tenis de correr, de cerca y con textura. Lo que dice quién eres.",
+                 inspiration: "Hybrid athlete", symbol: "dumbbell.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_pov", title: "POV del camino",
+                 detail: "Lo que ves al manejar, caminar o ir en el camión, con el horizonte derecho. Mejor en hora dorada.",
+                 inspiration: nil, symbol: "road.lanes", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_espalda", title: "De espaldas al lugar",
+                 detail: "Tú de espaldas mirando el lugar, chiquito en el cuadro. Que se sienta el espacio.",
+                 inspiration: nil, symbol: "figure.stand", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_sombra", title: "Sombra o silueta",
+                 detail: "Tu sombra en el piso o tu silueta a contraluz. Expón para el cielo.",
+                 inspiration: nil, symbol: "person.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_mesa", title: "Mesa de trabajo",
+                 detail: "Tu escritorio de maestro: libros, plumones, laptop y café. Desde arriba o a 45°.",
+                 inspiration: nil, symbol: "books.vertical.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_gente", title: "La gente con la que estás",
+                 detail: "Amigos riendo o platicando, sin posar. Dispara en ráfaga y elige la más natural.",
+                 inspiration: nil, symbol: "person.3.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_dorada", title: "La luz del momento",
+                 detail: "El lugar donde estás cuando la luz se pone naranja. Sin gente o con alguien pequeño a contraluz.",
+                 inspiration: nil, symbol: "sun.horizon.fill", group: .solo, categories: [.detalles]),
+        PoseIdea(id: "d_textura", title: "Textura",
+                 detail: "Muy de cerca: tela, madera, metal, agua o un tatuaje. Luz de lado para que se marque.",
+                 inspiration: nil, symbol: "square.stack.3d.down.forward.fill", group: .solo, categories: [.detalles])
+    ]
+
     // MARK: Pareja y grupo
 
     static let parejas: [PoseIdea] = [
@@ -208,13 +252,13 @@ enum PoseLibrary {
     static func ideas(for group: PeopleGroup, category: PoseCategory, search: String) -> [PoseIdea] {
         var list: [PoseIdea]
         switch group {
-        case .solo: list = solo.filter { $0.categories.contains(category) }
+        case .solo: list = (solo + detalles).filter { $0.categories.contains(category) }
         case .pareja: list = parejas
         case .grupo: list = grupos
         }
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         guard !query.isEmpty else { return list }
-        let pool = group == .solo ? solo : list
+        let pool = group == .solo ? solo + detalles : list
         return pool.filter {
             $0.title.lowercased().contains(query)
                 || $0.detail.lowercased().contains(query)

@@ -117,6 +117,9 @@ final class CameraService: NSObject, ObservableObject {
     @Published private(set) var maxResolution = false
     @Published var guideOn = false { didSet { guideChanged() } }
     @Published var autoPoseShot = false { didSet { analyzer.autoShot = autoPoseShot } }
+    /// Instrucciones en vivo para quien toma la foto (cara y cuerpo).
+    @Published var coachOn = false { didSet { coachChanged() } }
+    @Published var coachSmile = false { didSet { coach.smileMode = coachSmile } }
     @Published private(set) var countdown = 0
     @Published var lastShot: CapturedShot?
     @Published var lastThumbnail: UIImage?
@@ -127,6 +130,7 @@ final class CameraService: NSObject, ObservableObject {
     let session = AVCaptureSession()
     let previewRenderer = PreviewRenderer.make()
     let analyzer = SceneAnalyzer()
+    let coach = PoseCoach()
     let level = LevelMonitor()
 
     // MARK: Interno
@@ -150,6 +154,7 @@ final class CameraService: NSObject, ObservableObject {
     private var pipelineStyle: LookStyle = .film
     private var pipelineFront = false
     private var pipelineGuide = false
+    private var pipelineCoach = false
     private var frameCounter = 0
     private let recorder = DualRecorder()
     private let renderContext = CIContext(options: [.cacheIntermediates: false])
@@ -170,10 +175,17 @@ final class CameraService: NSObject, ObservableObject {
     private func syncPipeline() {
         let style = effectiveStyle
         let guide = guideOn
+        let coaching = coachOn
         videoQueue.async {
             self.pipelineStyle = style
             self.pipelineGuide = guide
+            self.pipelineCoach = coaching
         }
+    }
+
+    private func coachChanged() {
+        if !coachOn { coach.reset() }
+        syncPipeline()
     }
 
     private func guideChanged() {
@@ -687,6 +699,9 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
 
         if pipelineGuide {
             analyzer.submit(pixelBuffer, front: pipelineFront)
+        }
+        if pipelineCoach {
+            coach.submit(pixelBuffer, front: pipelineFront)
         }
 
         // El sensor entrega cuadros horizontales; los giramos a vertical.

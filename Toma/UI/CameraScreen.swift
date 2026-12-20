@@ -83,7 +83,9 @@ struct CameraScreen: View {
         .sheet(isPresented: $showPoses) {
             PosePanel(detectedPeople: cam.analyzer.reading.people,
                       selected: $activePose,
-                      autoShot: $cam.autoPoseShot)
+                      autoShot: $cam.autoPoseShot,
+                      coachOn: $cam.coachOn,
+                      coachSmile: $cam.coachSmile)
         }
         .fullScreenCover(item: $editorSession) { session in
             EditorView(session: session,
@@ -166,7 +168,7 @@ struct CameraScreen: View {
                 cam.guideOn.toggle()
                 cam.toast(cam.guideOn ? "Guía de escena activada" : "Guía desactivada")
             }
-            RoundIcon(system: "figure.stand", active: activePose != nil) { showPoses = true }
+            RoundIcon(system: "figure.stand", active: activePose != nil || cam.coachOn) { showPoses = true }
             Spacer(minLength: 4)
             if cam.mode == .video {
                 PillToggle(title: "PLANO", isOn: cam.flatVideo) { cam.flatVideo.toggle() }
@@ -224,6 +226,10 @@ struct CameraScreen: View {
                                    onMirror: { mirrorGhost.toggle() },
                                    onClose: { activePose = nil })
                         .padding(.top, cam.guideOn ? 92 : 10)
+                }
+                if cam.coachOn {
+                    CoachCard(coach: cam.coach, front: cam.isFront)
+                        .padding(.top, activePose == nil ? (cam.guideOn ? 92 : 10) : 6)
                 }
                 if cam.isRecording {
                     RecordingBadge(seconds: cam.recordingSeconds)

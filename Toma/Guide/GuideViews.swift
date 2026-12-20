@@ -198,15 +198,20 @@ struct PosePanel: View {
     let detectedPeople: Int
     @Binding var selected: PoseIdea?
     @Binding var autoShot: Bool
+    @Binding var coachOn: Bool
+    @Binding var coachSmile: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var group: PeopleGroup
     @State private var category: PoseCategory = .tendencia
     @State private var search = ""
 
-    init(detectedPeople: Int, selected: Binding<PoseIdea?>, autoShot: Binding<Bool>) {
+    init(detectedPeople: Int, selected: Binding<PoseIdea?>, autoShot: Binding<Bool>,
+         coachOn: Binding<Bool>, coachSmile: Binding<Bool>) {
         self.detectedPeople = detectedPeople
         _selected = selected
         _autoShot = autoShot
+        _coachOn = coachOn
+        _coachSmile = coachSmile
         _group = State(initialValue: PeopleGroup(count: detectedPeople))
     }
 
@@ -249,6 +254,26 @@ struct PosePanel: View {
                             }
                         }
                     }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(isOn: $coachOn) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Instrucciones para quien te toma la foto").font(.subheadline.weight(.semibold))
+                                Text("Lee tu cara y tu cuerpo y le dice qué pedirte: barbilla, mirada, boca, torso, piernas.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(.yellow)
+                        if coachOn {
+                            Picker("Expresión", selection: $coachSmile) {
+                                Text("Seria y firme").tag(false)
+                                Text("Sonrisa natural").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
 
                     Toggle(isOn: $autoShot) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -319,5 +344,44 @@ private struct PoseCard: View {
                     .lineLimit(2)
             }
         }
+    }
+}
+
+/// Tarjeta del coach: la instrucción exacta para quien toma la foto.
+struct CoachCard: View {
+    @ObservedObject var coach: PoseCoach
+    let front: Bool
+
+    private var color: Color {
+        switch coach.tip.kind {
+        case .ready: return .yellow
+        case .variation: return Color(red: 0.55, green: 0.85, blue: 1)
+        case .fix: return .white
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: coach.tip.icon)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(front ? "PARA TI" : "PARA QUIEN TOMA LA FOTO")
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .tracking(1)
+                    .foregroundStyle(.white.opacity(0.6))
+                Text(coach.tip.text)
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.7)))
+        .padding(.horizontal, 12)
+        .animation(.easeInOut(duration: 0.25), value: coach.tip)
+        .allowsHitTesting(false)
     }
 }
