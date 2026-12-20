@@ -4,13 +4,19 @@ import Foundation
 
 /// Estilos de color. Se aplican en vivo en la vista previa, al grabar y al revelar la foto.
 enum LookStyle: String, CaseIterable, Identifiable {
-    case natural, film, g7x, glow, dusk, harbor, noche, relic, mono, plano
+    case natural, analogo, urban, cine, film, g7x, flash, glow, dusk, harbor, noche, super8, neon, relic, mono, plano
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .natural: return "NATURAL"
+        case .analogo: return "ANALÓGICO"
+        case .urban: return "URBAN FILM"
+        case .cine: return "CINEMÁTICO"
+        case .flash: return "FLASH"
+        case .super8: return "SUPER 8"
+        case .neon: return "NEÓN"
         case .film: return "FILM 35"
         case .g7x: return "G7X"
         case .glow: return "SUAVE"
@@ -27,6 +33,12 @@ enum LookStyle: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .natural: return "circle"
+        case .analogo: return "camera.aperture"
+        case .urban: return "building.2.fill"
+        case .cine: return "film.stack"
+        case .flash: return "bolt.fill"
+        case .super8: return "video.fill"
+        case .neon: return "lightbulb.fill"
         case .film: return "film"
         case .g7x: return "camera.fill"
         case .glow: return "sparkles"
@@ -50,6 +62,72 @@ enum LookStyle: String, CaseIterable, Identifiable {
             img = img
                 .vibrance(0.12)
                 .curve([(0, 0.01), (0.25, 0.24), (0.5, 0.5), (0.75, 0.77), (1, 0.99)])
+
+        case .analogo:
+            // Preset analógico: cálido y dorado, luces contenidas, negros deslavados,
+            // azules apagados hacia el verde azulado, grano marcado y textura.
+            img = img
+                .warm(1200)
+                .exposure(-0.12)
+                .shadowsHighlights(shadows: 0, highlights: 0.7)
+                .colorCube(ColorLUT.analogo)
+                .curve([(0, 0.07), (0.22, 0.17), (0.5, 0.47), (0.78, 0.8), (1, 0.95)])
+                .colorControls(saturation: 0.92)
+                .sharpenLuminance(0.25)
+                .vignette(0.35)
+                .grain(0.11, unit: unit * 1.4, offset: grainOffset)
+
+        case .urban:
+            // Urban film: cielo azul profundo, rojos con fuerza, verdes contenidos y sombras marcadas.
+            img = img
+                .colorCube(ColorLUT.urban)
+                .curve([(0, 0), (0.22, 0.15), (0.5, 0.5), (0.78, 0.85), (1, 1)])
+                .colorControls(saturation: 1.04, contrast: 1.04)
+                .splitTone(cool: 0.03, warm: 0.02)
+                .sharpenLuminance(0.3)
+                .grain(0.04, unit: unit, offset: grainOffset)
+
+        case .cine:
+            // Cinematic life: agua y cielo verde azulado profundo, luces naranjas y cielo oscurecido arriba.
+            img = img
+                .colorCube(ColorLUT.cine)
+                .curve([(0, 0.02), (0.22, 0.17), (0.5, 0.5), (0.78, 0.83), (1, 0.98)])
+                .colorControls(saturation: 1.05, contrast: 1.03)
+                .splitTone(cool: 0.06, warm: 0.07)
+                .skyGradient(0.45)
+                .sharpenLuminance(0.3)
+
+        case .flash:
+            // Flash directo de noche: cara iluminada, fondo oscuro, piel cálida y grano.
+            img = img
+                .exposure(0.08)
+                .warm(450)
+                .curve([(0, 0), (0.15, 0.05), (0.5, 0.52), (0.85, 0.94), (1, 1)])
+                .colorControls(saturation: 1.06, contrast: 1.04)
+                .bloom(0.18, unit: unit)
+                .vignette(0.9, radius: 1.1)
+                .grain(0.08, unit: unit, offset: grainOffset)
+
+        case .super8:
+            // Super 8: verdoso, deslavado, con mucho grano y orillas oscuras.
+            img = img
+                .channelScale(r: 0.96, g: 1.03, b: 0.86, bias: (0.01, 0.03, 0))
+                .curve([(0, 0.08), (0.25, 0.27), (0.5, 0.5), (0.75, 0.73), (1, 0.92)])
+                .colorControls(saturation: 0.82, contrast: 1.02)
+                .bloom(0.12, unit: unit)
+                .vignette(1.1, radius: 1.0)
+                .grain(0.13, unit: unit * 1.6, offset: grainOffset)
+
+        case .neon:
+            // Noche de antro: rojos y magentas intensos, sombras azules.
+            img = img
+                .exposure(-0.1)
+                .colorCube(ColorLUT.neon)
+                .curve([(0, 0), (0.2, 0.08), (0.5, 0.46), (0.8, 0.84), (1, 1)])
+                .splitTone(cool: 0.12, warm: 0.05)
+                .colorControls(saturation: 1.15, contrast: 1.05)
+                .bloom(0.2, unit: unit)
+                .grain(0.07, unit: unit, offset: grainOffset)
 
         case .film:
             // Película cálida y saturada, sombras profundas (referencias tipo Portra/Gold).
@@ -142,6 +220,88 @@ struct ColorLUT {
 
     /// Canon compacta: azules y cian más profundos, piel y rojos cálidos, verdes contenidos.
     static let g7x = ColorLUT.make(dimension: 33, transform: ColorLUT.g7xTransform)
+    static let analogo = ColorLUT.make(dimension: 33, transform: ColorLUT.analogoTransform)
+    static let urban = ColorLUT.make(dimension: 33, transform: ColorLUT.urbanTransform)
+    static let neon = ColorLUT.make(dimension: 33, transform: ColorLUT.neonTransform)
+    static let cine = ColorLUT.make(dimension: 33, transform: ColorLUT.cineTransform)
+
+    /// Peso (0…1) de un tono dentro de una banda de color centrada en `center` grados.
+    static func band(_ hue: Float, _ center: Float, _ width: Float) -> Float {
+        var d = abs(hue - center)
+        if d > 180 { d = 360 - d }
+        return max(0, 1 - d / width)
+    }
+
+    /// Cambia tono, saturación y brillo por banda de color y regresa a RGB.
+    static func shift(_ r: Float, _ g: Float, _ b: Float,
+                      _ rule: (_ hue: Float, _ sat: Float) -> (dh: Float, sat: Float, val: Float)) -> (Float, Float, Float) {
+        let hsv = rgbToHsv(r, g, b)
+        let change = rule(hsv.0, hsv.1)
+        var h = hsv.0 + change.dh
+        if h < 0 { h += 360 }
+        if h >= 360 { h -= 360 }
+        let s = min(max(hsv.1 * change.sat, 0), 1)
+        let v = min(max(hsv.2 * change.val, 0), 1)
+        return hsvToRgb(h, s, v)
+    }
+
+    /// Analógico: naranjas hacia el dorado, azules y verdes apagados hacia el verde azulado y oliva.
+    static func analogoTransform(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float, Float) {
+        shift(r, g, b) { hue, sat in
+            let orange = band(hue, 30, 25)
+            let blue = band(hue, 215, 40)
+            let cyan = band(hue, 185, 25)
+            let green = band(hue, 110, 45)
+            let dh = 4 * orange - 12 * blue - 15 * green
+            let s = 1 - 0.05 * orange - 0.4 * blue - 0.25 * cyan - 0.25 * green
+            let v = 1 - 0.05 * blue * sat
+            return (dh, s, v)
+        }
+    }
+
+    /// Urban film: azules profundos, rojos vivos, amarillos y verdes contenidos.
+    static func urbanTransform(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float, Float) {
+        shift(r, g, b) { hue, sat in
+            let blue = band(hue, 220, 40)
+            let red = band(hue, 355, 22)
+            let orange = band(hue, 25, 20)
+            let yellow = band(hue, 55, 20)
+            let green = band(hue, 110, 45)
+            let dh = -3 * orange - 10 * green
+            let s = 1 + 0.25 * blue + 0.12 * red + 0.05 * orange - 0.15 * yellow - 0.3 * green
+            let v = 1 - 0.1 * blue * sat
+            return (dh, s, v)
+        }
+    }
+
+    /// Cinemático: azules hacia el verde azulado profundo, naranjas y amarillos cálidos, verdes apagados.
+    static func cineTransform(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float, Float) {
+        shift(r, g, b) { hue, sat in
+            let blue = band(hue, 210, 45)
+            let cyan = band(hue, 185, 25)
+            let green = band(hue, 110, 45)
+            let orange = band(hue, 28, 25)
+            let yellow = band(hue, 55, 20)
+            let red = band(hue, 0, 18)
+            let dh = -15 * blue - 10 * green + 2 * orange - 8 * yellow
+            let s = 1 + 0.15 * blue + 0.1 * cyan - 0.25 * green + 0.15 * orange + 0.05 * yellow + 0.05 * red
+            let v = 1 - 0.12 * blue * sat
+            return (dh, s, v)
+        }
+    }
+
+    /// Neón: rojos y magentas encendidos, azules eléctricos, verdes casi fuera.
+    static func neonTransform(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float, Float) {
+        shift(r, g, b) { hue, _ in
+            let red = band(hue, 350, 30)
+            let magenta = band(hue, 315, 30)
+            let blue = band(hue, 230, 40)
+            let green = band(hue, 110, 50)
+            let dh = -6 * magenta + 6 * band(hue, 210, 30)
+            let s = 1 + 0.3 * red + 0.25 * magenta + 0.2 * blue - 0.5 * green
+            return (dh, s, 1)
+        }
+    }
 
     static func make(dimension n: Int, transform: (Float, Float, Float) -> (Float, Float, Float)) -> ColorLUT {
         var cube = [Float](repeating: 0, count: n * n * n * 4)
@@ -317,6 +477,22 @@ extension CIImage {
                 kCIInputRadiusKey: 10 * unit
             ])
             .cropped(to: original)
+    }
+
+    /// Oscurece y da color a la parte de arriba, como un filtro degradado de cielo.
+    func skyGradient(_ amount: CGFloat) -> CIImage {
+        let e = extent
+        guard let gradient = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: e.midX, y: e.maxY),
+            "inputPoint1": CIVector(x: e.midX, y: e.minY + e.height * 0.55),
+            "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 1),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ])?.outputImage?.cropped(to: e) else { return self }
+        let darker = exposure(-amount * 1.2).vibrance(amount * 0.5)
+        return darker.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: self,
+            kCIInputMaskImageKey: gradient
+        ]).cropped(to: e)
     }
 
     /// Sombras hacia el azul y luces hacia el ámbar.

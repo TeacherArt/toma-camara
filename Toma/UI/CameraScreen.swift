@@ -13,6 +13,9 @@ struct CameraScreen: View {
     @State private var mirrorGhost = false
     @State private var loadingPick = false
     @State private var pinching = false
+    @State private var showCollagePicker = false
+    @State private var collageItems: [PhotosPickerItem] = []
+    @State private var collageModel: CollageModel?
 
     var body: some View {
         ZStack {
@@ -64,6 +67,9 @@ struct CameraScreen: View {
             if id == nil { cam.lastShot = nil }
         }
         .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .any(of: [.images, .videos]))
+        .onChange(of: collageModel?.id) { _, id in
+            cam.setEditorOpen(id != nil || editorSession != nil)
+        }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task { await loadPicked(item) }
@@ -109,6 +115,23 @@ struct CameraScreen: View {
         }
         let normalized = Framing.normalized(image)
         editorSession = EditorSession(source: .photo(image: normalized, info: ShotInfo(imageData: data), raw: nil))
+    }
+
+    /// Varias fotos de la galería → collage automático.
+    private func loadCollage(_ items: [PhotosPickerItem]) async {
+        loadingPick = true
+        var datas: [Data] = []
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) { datas.append(data) }
+        }
+        collageItems = []
+        let model = await Task.detached(priority: .userInitiated) { CollageModel.make(from: datas) }.value
+        loadingPick = false
+        if let model {
+            collageModel = model
+        } else {
+            cam.toast("No se pudieron abrir las fotos")
+        }
     }
 
     // MARK: Partes
@@ -255,7 +278,14 @@ struct CameraScreen: View {
 
     private var bottomBar: some View {
         HStack {
-            Button { showPicker = true } label: {
+            Menu {
+                Button { showPicker = true } label: {
+                    Label("Editar una foto o video", systemImage: "photo")
+                }
+                Button { showCollagePicker = true } label: {
+                    Label("Collage con varias fotos", systemImage: "square.grid.2x2")
+                }
+            } label: {
                 Group {
                     if let thumb = cam.lastThumbnail {
                         Image(uiImage: thumb).resizable().scaledToFill()
@@ -284,6 +314,18 @@ struct CameraScreen: View {
             .disabled(cam.isRecording)
         }
         .padding(.horizontal, 28)
+        .photosPicker(isPresented: $showCollagePicker, selection: $collageItems, maxSelectionCount: 6,
+                      selectionBehavior: .ordered, matching: .images)
+        .onChange(of: collageItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await loadCollage(items) }
+        }
+        .fullScreenCover(item: $collageModel) { model in
+            CollageView(model: model) { thumbnail in
+                if let thumbnail { cam.lastThumbnail = thumbnail }
+                cam.toast("Collage guardado en Fotos")
+            }
+        }
     }
 
     private var deniedOverlay: some View {
