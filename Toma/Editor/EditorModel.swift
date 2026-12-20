@@ -18,6 +18,7 @@ final class VideoParams {
     private let lock = NSLock()
     private var style: LookStyle = .natural
     private var adjust = Adjustments()
+    private var grade: GradePlan?
 
     func set(style: LookStyle, adjust: Adjustments) {
         lock.lock()
@@ -26,10 +27,16 @@ final class VideoParams {
         lock.unlock()
     }
 
-    func snapshot() -> (LookStyle, Adjustments) {
+    func set(grade: GradePlan?) {
+        lock.lock()
+        self.grade = grade
+        lock.unlock()
+    }
+
+    func snapshot() -> (LookStyle, Adjustments, GradePlan?) {
         lock.lock()
         defer { lock.unlock() }
-        return (style, adjust)
+        return (style, adjust, grade)
     }
 }
 
@@ -77,6 +84,12 @@ final class EditorModel: ObservableObject {
     @Published private(set) var isSaving = false
     @Published private(set) var videoAspect: CGFloat = 9.0 / 16.0
     @Published private(set) var placeName: String?
+    /// Color automático con máscaras: versión elegida (nil = original).
+    @Published var grade: GradeRecipe? { didSet { gradeChanged(oldValue) } }
+    @Published private(set) var gradeThumbs: [String: UIImage] = [:]
+    @Published private(set) var gradeReady = false
+    @Published private(set) var zoneSteps: [ZoneStep] = []
+    @Published var showZones = false { didSet { if showZones { makeZoneSteps() } } }
 
     let player: AVPlayer?
     private let videoURL: URL?
@@ -91,6 +104,10 @@ final class EditorModel: ObservableObject {
     private var previewPending = false
     private var rawPreview: (Double, CIImage)?
     private var loopObserver: NSObjectProtocol?
+    private var analysis: SceneAnalysis?
+    /// Imagen con la que se analizó la escena (foto, o primer cuadro del video).
+    private var analysisImage: CIImage?
+    private let masker = PersonMasker()
 
     init(source: EditorSource, style: LookStyle, formats: Set<OutputFormat>) {
         switch source {
@@ -120,6 +137,7 @@ final class EditorModel: ObservableObject {
             smallBase = baseImage.map { Framing.limit($0, maxSide: 1400) }
             schedulePreview()
             makeThumbs()
+            if let smallBase { analyzeScene(smallBase) }
         }
     }
 
@@ -247,12 +265,13 @@ final class EditorModel: ObservableObject {
         let frame = self.frame
         let format = primaryFormat
         let info = self.info
+        let plan = gradePlan
         queue.async {
             var result: FramedImage?
             if let base = self.previewBase(exposure: adjust.exposure) {
                 result = Self.renderPhoto(base: base.0, format: format, style: style, adjust: adjust,
                                           applyExposure: base.1, frame: frame, info: info,
-                                          overlays: nil, maxSide: nil, context: self.context)
+                                          overlays: nil, maxSide: nil, context: self.context, grade: plan)
             }
             DispatchQueue.main.async {
                 if let result {
@@ -300,8 +319,14 @@ final class EditorModel: ObservableObject {
 
     static func renderPhoto(base: CIImage, format: OutputFormat, style: LookStyle, adjust: Adjustments,
                             applyExposure: Bool, frame: FrameStyle, info: ShotInfo,
-                            overlays: [EditorOverlay]?, maxSide: CGFloat?, context: CIContext) -> FramedImage? {
-        var image = Framing.centerCrop(base, aspect: format.aspect(for: base.extent.size))
+                            overlays: [EditorOverlay]?, maxSide: CGFloat?, context: CIContext,
+                            grade: GradePlan? = nil) -> FramedImage? {
+        var graded = base
+        if let grade {
+            // Las máscaras se calculan sobre la foto completa, antes de recortar al formato.
+            graded = GradeEngine.apply(grade.recipe, analysis: grade.analysis, to: base)
+        }
+        var image = Framing.centerCrop(graded, aspect: format.aspect(for: base.extent.size))
         if let maxSide { image = Framing.limit(image, maxSide: maxSide) }
         let rect = CGRect(x: 0, y: 0, width: floor(image.extent.width), height: floor(image.extent.height))
         guard rect.width > 0, rect.height > 0 else { return nil }
@@ -343,6 +368,7 @@ final class EditorModel: ObservableObject {
         let frame = self.frame
         let info = self.info
         let overlays = self.overlays
+        let plan = gradePlan
         queue.async {
             var fullBase = base
             var applyExposure = true
@@ -357,7 +383,7 @@ final class EditorModel: ObservableObject {
                     guard let framed = Self.renderPhoto(base: fullBase, format: format, style: style, adjust: adjust,
                                                         applyExposure: applyExposure, frame: frame, info: info,
                                                         overlays: overlays, maxSide: frame.sizeLimit,
-                                                        context: self.context) else { return }
+                                                        context: self.context, grade: plan) else { return }
                     let image = framed.image
                     let data = frame.isTransparent ? image.pngData() : image.jpegData(compressionQuality: 0.93)
                     if let data { items.append(data) }
@@ -381,7 +407,14 @@ final class EditorModel: ObservableObject {
         videoParams.set(style: style, adjust: adjust)
         let asset = AVURLAsset(url: url)
         let params = videoParams
+        let masker = self.masker
         Task {
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1280, height: 1280)
+            if let frame = try? await generator.image(at: .zero).image {
+                self.analyzeScene(CIImage(cgImage: frame))
+            }
             if let track = try? await asset.loadTracks(withMediaType: .video).first,
                let loaded = try? await track.load(.naturalSize, .preferredTransform) {
                 let rect = CGRect(origin: .zero, size: loaded.0).applying(loaded.1)
@@ -389,9 +422,14 @@ final class EditorModel: ObservableObject {
                 await MainActor.run { self.videoAspect = aspect }
             }
             let composition = AVMutableVideoComposition(asset: asset) { request in
-                let (style, adjust) = params.snapshot()
+                let (style, adjust, grade) = params.snapshot()
                 let source = request.sourceImage
-                var image = adjust.apply(to: source)
+                var image = source
+                if let grade {
+                    let person = grade.analysis.hasPeople ? masker.mask(for: source) : nil
+                    image = GradeEngine.apply(grade.recipe, analysis: grade.analysis, to: source, subject: person)
+                }
+                image = adjust.apply(to: image)
                 image = style.apply(to: image).cropped(to: source.extent)
                 request.finish(with: image, context: nil)
             }
@@ -422,10 +460,17 @@ final class EditorModel: ObservableObject {
         let asset = AVURLAsset(url: url)
         let style = self.style
         let adjust = self.adjust
+        let plan = gradePlan
+        let masker = self.masker
         let box = OverlayLayerBox(overlays: overlays)
         let composition = AVMutableVideoComposition(asset: asset) { request in
             let source = request.sourceImage
-            var image = adjust.apply(to: source)
+            var image = source
+            if let plan {
+                let person = plan.analysis.hasPeople ? masker.mask(for: source) : nil
+                image = GradeEngine.apply(plan.recipe, analysis: plan.analysis, to: source, subject: person)
+            }
+            image = adjust.apply(to: image)
             image = style.apply(to: image).cropped(to: source.extent)
             if let layer = box.image(for: source.extent) {
                 image = layer.composited(over: image)
@@ -455,6 +500,72 @@ final class EditorModel: ObservableObject {
                     completion(false)
                 }
             }
+        }
+    }
+
+    // MARK: Color automático con máscaras
+
+    private var gradePlan: GradePlan? {
+        guard let grade, let analysis else { return nil }
+        return GradePlan(recipe: grade, analysis: analysis)
+    }
+
+    /// Analiza la escena (cielo, horizonte, sujeto, caras, luz) y prepara las miniaturas de cada versión.
+    private func analyzeScene(_ image: CIImage) {
+        let isVideo = self.isVideo
+        queue.async {
+            let analysis = GradeAnalyzer.analyze(image, context: self.context, wantSubjectMask: !isVideo)
+            let thumbBase = Framing.limit(Framing.centerCrop(Framing.normalized(image), aspect: 1), maxSide: 180)
+            let rect = CGRect(x: 0, y: 0, width: floor(thumbBase.extent.width), height: floor(thumbBase.extent.height))
+            let full = Framing.limit(Framing.normalized(image), maxSide: 360)
+            let fullRect = CGRect(x: 0, y: 0, width: floor(full.extent.width), height: floor(full.extent.height))
+            var thumbs: [String: UIImage] = [:]
+            for recipe in GradeRecipe.all {
+                autoreleasepool {
+                    // Se revela la foto completa (para que las máscaras cuadren) y luego se recorta cuadrada.
+                    let graded = GradeEngine.apply(recipe, analysis: analysis, to: full.cropped(to: fullRect))
+                    let square = Framing.centerCrop(graded, aspect: 1)
+                    let scale = rect.width / max(square.extent.width, 1)
+                    let small = Framing.scaled(square, by: scale)
+                    if let cg = self.context.createCGImage(small, from: rect) {
+                        thumbs[recipe.id] = UIImage(cgImage: cg)
+                    }
+                }
+            }
+            if let cg = self.context.createCGImage(thumbBase, from: rect) {
+                thumbs["original"] = UIImage(cgImage: cg)
+            }
+            DispatchQueue.main.async {
+                self.analysis = analysis
+                self.analysisImage = image
+                self.gradeThumbs = thumbs
+                self.gradeReady = true
+                if self.grade != nil { self.gradeChanged(nil) }
+            }
+        }
+    }
+
+    private func gradeChanged(_ old: GradeRecipe?) {
+        if grade != nil, old == nil, style != .natural, grade?.look == nil {
+            // La versión ya trae su color: el estilo pasa a natural para no encimar dos looks.
+            style = .natural
+        }
+        if isVideo {
+            videoParams.set(grade: gradePlan)
+            refreshPausedVideo()
+        } else {
+            schedulePreview()
+        }
+        if showZones { makeZoneSteps() }
+    }
+
+    /// Pasos de "cómo lo hizo" para la versión elegida (o la primera si no hay).
+    private func makeZoneSteps() {
+        guard let analysis, let image = analysisImage else { return }
+        let recipe = grade ?? GradeRecipe.all[0]
+        queue.async {
+            let steps = GradeEngine.steps(for: recipe, analysis: analysis, image: image, context: self.context)
+            DispatchQueue.main.async { self.zoneSteps = steps }
         }
     }
 }

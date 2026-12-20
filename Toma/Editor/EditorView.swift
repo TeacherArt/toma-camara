@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum EditorTool: String, CaseIterable, Identifiable {
-    case estilo, ajustes, marco, formato, texto, stickers, marca
+    case auto, estilo, ajustes, marco, formato, texto, stickers, marca
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .auto: return "Auto"
         case .estilo: return "Estilo"
         case .ajustes: return "Ajustes"
         case .marco: return "Marco"
@@ -19,6 +20,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .auto: return "wand.and.stars"
         case .estilo: return "camera.filters"
         case .ajustes: return "slider.horizontal.3"
         case .marco: return "square.on.square"
@@ -30,7 +32,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
     }
 
     static func available(video: Bool) -> [EditorTool] {
-        video ? [.estilo, .ajustes, .texto, .stickers, .marca] : allCases
+        video ? [.auto, .estilo, .ajustes, .texto, .stickers, .marca] : allCases
     }
 }
 
@@ -47,7 +49,7 @@ struct EditorView: View {
     @StateObject private var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     private let onDone: (UIImage?, Bool) -> Void
-    @State private var tool: EditorTool = .estilo
+    @State private var tool: EditorTool = .auto
     @State private var textDraft: TextDraft?
     @State private var showStickers = false
     @State private var errorText: String?
@@ -63,8 +65,13 @@ struct EditorView: View {
             Color.black.ignoresSafeArea()
             VStack(spacing: 10) {
                 header
-                EditorCanvas(model: model, onEditText: editText)
-                    .padding(.horizontal, 14)
+                ZStack {
+                    EditorCanvas(model: model, onEditText: editText)
+                    if model.showZones {
+                        ZonesPlayback(steps: model.zoneSteps) { model.showZones = false }
+                    }
+                }
+                .padding(.horizontal, 14)
                 if model.selected != nil {
                     SelectionBar(model: model, onEditText: editText)
                 }
@@ -117,6 +124,8 @@ struct EditorView: View {
 
     @ViewBuilder private var panel: some View {
         switch tool {
+        case .auto:
+            AutoPanel(model: model)
         case .estilo:
             StylePanel(model: model)
         case .ajustes:

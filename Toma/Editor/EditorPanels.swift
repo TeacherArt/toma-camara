@@ -512,3 +512,123 @@ struct StickerThumbView: View {
         }
     }
 }
+
+// MARK: - Color automático
+
+/// Versiones de color terminadas (con máscaras automáticas): solo hay que elegir una.
+struct AutoPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        if model.gradeReady {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    zonesButton
+                    tile(id: "original", title: "Original", isOn: model.grade == nil) { model.grade = nil }
+                    ForEach(GradeRecipe.all) { recipe in
+                        tile(id: recipe.id, title: recipe.title, isOn: model.grade?.id == recipe.id) {
+                            model.grade = recipe
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        } else {
+            HStack(spacing: 10) {
+                ProgressView().tint(.white)
+                Text("Analizando cielo, sujeto y luz…")
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var zonesButton: some View {
+        Button { model.showZones.toggle() } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(model.showZones ? Color.yellow : Color.white.opacity(0.12))
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(model.showZones ? Color.black : Color.white)
+                }
+                .frame(width: 62, height: 62)
+                Text("Zonas")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(model.showZones ? Color.yellow : Color.white.opacity(0.6))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tile(id: String, title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    Color.white.opacity(0.08)
+                    if let thumb = model.gradeThumbs[id] {
+                        Image(uiImage: thumb).resizable().scaledToFill()
+                    }
+                }
+                .frame(width: 62, height: 62)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(isOn ? Color.yellow : Color.clear, lineWidth: 2)
+                )
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(isOn ? Color.yellow : Color.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+            .frame(width: 70)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Cómo lo hizo": muestra cada zona marcada en rojo con sus valores, una tras otra.
+struct ZonesPlayback: View {
+    let steps: [ZoneStep]
+    let onClose: () -> Void
+    @State private var start = Date()
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if steps.isEmpty {
+                ProgressView().tint(.white)
+            } else {
+                TimelineView(.periodic(from: start, by: 1.7)) { context in
+                    let index = Int(context.date.timeIntervalSince(start) / 1.7) % steps.count
+                    let step = steps[index]
+                    ZStack(alignment: .top) {
+                        Image(uiImage: step.image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VStack(spacing: 4) {
+                            Text(step.title)
+                                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                .foregroundStyle(Color.yellow)
+                            Text(step.detail)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.65)))
+                        .padding(.top, 12)
+                    }
+                    .animation(.easeInOut(duration: 0.3), value: index)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onClose)
+    }
+}
